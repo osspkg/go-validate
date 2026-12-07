@@ -22,10 +22,10 @@ tests:
 	goppy test
 
 .PHONY: pre-commit
-pre-commit: install license lint tests build
+pre-commit: license lint tests build
 
 .PHONY: ci
-ci: pre-commit
+ci: install pre-commit
 
 govld_install:
 	go install ./cmd/govld

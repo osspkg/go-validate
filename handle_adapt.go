@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"sync"
 )
 
 var (
@@ -45,48 +46,50 @@ func AdaptHandlerFunc(fn any) HandlerFunc {
 		return adaptError(fmt.Errorf("AdaptHandlerFunc: function must return exactly one value of type error"))
 	}
 
+	numOpts := numIn - requireArgs
 	targetValType := fnType.In(1)
-
-	targetOptTypes := make([]reflect.Type, 0, numIn-2)
-	for i := 0; i < numIn-2; i++ {
-		targetOptTypes = append(targetOptTypes, fnType.In(i+2))
+	optTypes := make([]reflect.Type, numOpts)
+	for i := 0; i < numOpts; i++ {
+		optTypes[i] = fnType.In(i + requireArgs)
 	}
+	// Precomputed once: value passed when fn is called with nil value.
+	zeroVal := reflect.Zero(targetValType)
+	argsPool := sync.Pool{New: func() any {
+		args := make([]reflect.Value, numIn)
+		return &args
+	}}
 
 	return func(ctx context.Context, value any, opts ...any) error {
-		if len(opts) < numIn-2 {
-			return fmt.Errorf("AdaptHandlerFunc: missing arguments, expected %d options, got %d", numIn-2, len(opts))
+		if len(opts) < numOpts {
+			return fmt.Errorf("AdaptHandlerFunc: missing arguments, expected %d options, got %d", numOpts, len(opts))
 		}
 
-		args := make([]reflect.Value, numIn)
+		argsPtr := argsPool.Get().(*[]reflect.Value)
+		args := *argsPtr
 		args[0] = reflect.ValueOf(ctx)
 
 		if value == nil {
-			args[1] = reflect.Zero(targetValType)
+			args[1] = zeroVal
 		} else {
 			rVal, err := castReflect(value, targetValType)
 			if err != nil {
+				argsPool.Put(argsPtr)
 				return fmt.Errorf("AdaptHandlerFunc: value type mismatch error: %w", err)
 			}
-			if rValRef, ok := rVal.(reflect.Value); ok {
-				args[1] = rValRef
-			} else {
-				args[1] = reflect.ValueOf(rVal)
-			}
+			args[1] = rVal
 		}
 
-		for i, targetOptType := range targetOptTypes {
-			rVal, err := castReflect(opts[i], targetOptType)
+		for i := 0; i < numOpts; i++ {
+			rVal, err := castReflect(opts[i], optTypes[i])
 			if err != nil {
+				argsPool.Put(argsPtr)
 				return fmt.Errorf("AdaptHandlerFunc: option %d error: %w", i, err)
 			}
-			if rValRef, ok := rVal.(reflect.Value); ok {
-				args[i+2] = rValRef
-			} else {
-				args[i+2] = reflect.ValueOf(rVal)
-			}
+			args[i+requireArgs] = rVal
 		}
 
 		res := fnVal.Call(args)
+		argsPool.Put(argsPtr)
 		if !res[0].IsNil() {
 			return res[0].Interface().(error)
 		}
@@ -95,70 +98,97 @@ func AdaptHandlerFunc(fn any) HandlerFunc {
 	}
 }
 
-func castReflect(val any, target reflect.Type) (any, error) {
-	var err error
+//nolint:gocyclo
+func castReflect(val any, target reflect.Type) (reflect.Value, error) {
 	if s, ok := val.(string); ok {
 		switch target.Kind() {
 		case reflect.String:
-			return s, nil
+			return reflect.ValueOf(s), nil
 
 		case reflect.Int:
 			var v int
-			err = StringDecode(&v, s)
-			return v, err
+			if err := StringDecode(&v, s); err != nil {
+				return reflect.Value{}, err
+			}
+			return reflect.ValueOf(v), nil
 		case reflect.Int8:
 			var v int8
-			err = StringDecode(&v, s)
-			return v, err
+			if err := StringDecode(&v, s); err != nil {
+				return reflect.Value{}, err
+			}
+			return reflect.ValueOf(v), nil
 		case reflect.Int16:
 			var v int16
-			err = StringDecode(&v, s)
-			return v, err
+			if err := StringDecode(&v, s); err != nil {
+				return reflect.Value{}, err
+			}
+			return reflect.ValueOf(v), nil
 		case reflect.Int32:
 			var v int32
-			err = StringDecode(&v, s)
-			return v, err
+			if err := StringDecode(&v, s); err != nil {
+				return reflect.Value{}, err
+			}
+			return reflect.ValueOf(v), nil
 		case reflect.Int64:
 			var v int64
-			err = StringDecode(&v, s)
-			return v, err
+			if err := StringDecode(&v, s); err != nil {
+				return reflect.Value{}, err
+			}
+			return reflect.ValueOf(v), nil
 
 		case reflect.Uint:
 			var v uint
-			err = StringDecode(&v, s)
-			return v, err
+			if err := StringDecode(&v, s); err != nil {
+				return reflect.Value{}, err
+			}
+			return reflect.ValueOf(v), nil
 		case reflect.Uint8:
 			var v uint8
-			err = StringDecode(&v, s)
-			return v, err
+			if err := StringDecode(&v, s); err != nil {
+				return reflect.Value{}, err
+			}
+			return reflect.ValueOf(v), nil
 		case reflect.Uint16:
 			var v uint16
-			err = StringDecode(&v, s)
-			return v, err
+			if err := StringDecode(&v, s); err != nil {
+				return reflect.Value{}, err
+			}
+			return reflect.ValueOf(v), nil
 		case reflect.Uint32:
 			var v uint32
-			err = StringDecode(&v, s)
-			return v, err
+			if err := StringDecode(&v, s); err != nil {
+				return reflect.Value{}, err
+			}
+			return reflect.ValueOf(v), nil
 		case reflect.Uint64:
 			var v uint64
-			err = StringDecode(&v, s)
-			return v, err
+			if err := StringDecode(&v, s); err != nil {
+				return reflect.Value{}, err
+			}
+			return reflect.ValueOf(v), nil
 
 		case reflect.Float32:
 			var v float32
-			err = StringDecode(&v, s)
-			return v, err
+			if err := StringDecode(&v, s); err != nil {
+				return reflect.Value{}, err
+			}
+			return reflect.ValueOf(v), nil
 		case reflect.Float64:
 			var v float64
-			err = StringDecode(&v, s)
-			return v, err
+			if err := StringDecode(&v, s); err != nil {
+				return reflect.Value{}, err
+			}
+			return reflect.ValueOf(v), nil
 
 		case reflect.Bool:
 			var v bool
-			err = StringDecode(&v, s)
-			return v, err
+			if err := StringDecode(&v, s); err != nil {
+				return reflect.Value{}, err
+			}
+			return reflect.ValueOf(v), nil
 
 		default:
+			// fall through to generic reflection path below
 		}
 	}
 

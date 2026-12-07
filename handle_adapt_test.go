@@ -7,9 +7,49 @@ package validate
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 )
+
+func TestAdaptHandlerFunc(t *testing.T) {
+	t.Run("typed conversion and extra options", func(t *testing.T) {
+		var got int
+		h := AdaptHandlerFunc(func(_ context.Context, value, delta int) error {
+			got = value + delta
+			return nil
+		})
+		if err := h(context.Background(), "4", "3", "ignored"); err != nil || got != 7 {
+			t.Fatalf("handler = %d, %v; want 7, nil", got, err)
+		}
+	})
+	t.Run("missing option", func(t *testing.T) {
+		h := AdaptHandlerFunc(func(_ context.Context, _ int, _ int) error { return nil })
+		if err := h(context.Background(), 1); err == nil || !strings.Contains(err.Error(), "missing arguments") {
+			t.Fatalf("handler error = %v, want missing-argument error", err)
+		}
+	})
+	t.Run("type mismatch", func(t *testing.T) {
+		h := AdaptHandlerFunc(func(_ context.Context, _ int, _ int) error { return nil })
+		if err := h(context.Background(), true, 1); err == nil {
+			t.Fatal("handler error = nil, want type mismatch")
+		}
+	})
+	t.Run("handler error", func(t *testing.T) {
+		want := errors.New("failed")
+		h := AdaptHandlerFunc(func(_ context.Context, _ int) error { return want })
+		if err := h(context.Background(), 1); !errors.Is(err, want) {
+			t.Fatalf("handler error = %v, want %v", err, want)
+		}
+	})
+	t.Run("invalid function", func(t *testing.T) {
+		h := AdaptHandlerFunc(42)
+		if err := h(context.Background(), 1); err == nil {
+			t.Fatal("handler error = nil, want error")
+		}
+	})
+}
 
 /*
 goos: linux
